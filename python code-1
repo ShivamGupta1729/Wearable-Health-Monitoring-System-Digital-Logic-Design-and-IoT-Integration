@@ -1,0 +1,28 @@
+from itertools import product
+import csv
+
+def step(q, count, v, a, ack, reset):
+    # All registers use the SAME rising clock edge and OLD state.
+    event = a and not q
+    if reset:
+        return 0, 0, (0, 0)
+    return int(a or (q and not ack)), (count + event) % 4, (v, a)
+
+rows = []
+for q, count, v, a, ack, reset in product(range(2), range(4), range(2), range(2), range(2), range(2)):
+    # A is the valid-data-qualified warning from Report I.
+    if a and not v:
+        continue
+    nq, nc, reg = step(q, count, v, a, ack, reset)
+    e = a & (1-q)
+    d0 = (count & 1) ^ e
+    d1 = (count >> 1) ^ (e & (count & 1))
+    assert nq == (0 if reset else (a | (q & (1-ack))))
+    assert nc == (0 if reset else (2*d1+d0))
+    assert reg == ((0,0) if reset else (v,a))
+    rows.append([q,count,v,a,ack,reset,nq,nc,''.join(map(str,reg)),'PASS'])
+with open('verification_results.csv','w',newline='') as f:
+    w=csv.writer(f)
+    w.writerow(['Q_old','count_old','V','A','R','Z','Q_next','count_next','status_VA','result'])
+    w.writerows(rows)
+print(len(rows), 'legal state/input combinations passed')
