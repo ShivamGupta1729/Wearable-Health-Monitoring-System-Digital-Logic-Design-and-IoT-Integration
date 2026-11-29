@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Wearable Health Monitor - Simulator (Group 4)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+ body{font-family:Arial,sans-serif;margin:0;background:#f4f6fa;color:#222}
+ header{background:#1f3b63;color:#fff;padding:12px 20px} header h1{margin:0;font-size:20px} header small{opacity:.8}
+ .wrap{display:flex;flex-wrap:wrap;gap:16px;padding:16px}
+ .card{background:#fff;border-radius:10px;padding:14px 18px;box-shadow:0 1px 4px #0002;flex:1;min-width:300px}
+ h2{font-size:15px;margin:0 0 10px;color:#1f3b63}
+ label{display:block;margin:10px 0 2px;font-size:14px} input[type=range]{width:100%}
+ .val{font-weight:bold;float:right}
+ button{padding:8px 14px;margin:4px 4px 0 0;border:0;border-radius:6px;background:#1f3b63;color:#fff;cursor:pointer;font-size:14px}
+ button.alt{background:#777} button.red{background:#b3261e}
+ .led{display:inline-block;width:34px;height:34px;border-radius:50%;background:#ccc;border:2px solid #888;vertical-align:middle;margin-right:8px}
+ .on-red{background:#ff2d2d;box-shadow:0 0 14px #f00}.on-yel{background:#ffd400;box-shadow:0 0 14px #fc0}
+ .row{margin:8px 0;font-size:15px}.chip{display:inline-block;min-width:26px;text-align:center;padding:3px 7px;margin:2px;border-radius:5px;background:#e3e7ee;font-family:monospace}
+ .one{background:#2e7d32;color:#fff}
+ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border:1px solid #ccc;padding:3px 5px;text-align:center}th{background:#e3e7ee}
+ tr.warn{background:#ffe5e5}tr.fault{background:#fff5cc}
+ #log{max-height:300px;overflow:auto}
+</style></head><body>
+<header><h1>Wearable Health Monitoring System - Digital Logic Simulator</h1>
+<small>DEC0101 | Group 4 | synthetic inputs, demonstration thresholds - NOT a medical device</small></header>
+<div class="wrap">
+ <div class="card"><h2>1. Simulated sensor inputs (Module 5)</h2>
+  <label>Pulse (bpm) <span class="val" id="pv">80</span></label><input id="pulse" type="range" min="0" max="220" value="80">
+  <label>SpO2 (%) <span class="val" id="sv">97</span></label><input id="spo2" type="range" min="60" max="100" value="97">
+  <label>Temperature (&deg;C) <span class="val" id="tv">36.8</span></label><input id="temp" type="range" min="30" max="45" step="0.1" value="36.8">
+  <label><input id="finger" type="checkbox" checked> Finger on sensor</label>
+  <div><button id="tick">Clock edge (step)</button><button id="ack" class="alt">Hold ACK button</button><button id="rst" class="red">Reset (Z)</button></div>
+  <div><label><input id="auto" type="checkbox" checked> Auto clock every 0.5 s</label></div>
+  <div><button id="demo" class="alt">Play 12-step demo</button></div>
+  <p style="font-size:12px">Warning if pulse &gt;120 or &lt;50, SpO2 &lt;92, temp &gt;38.0. Untick "Finger on sensor" to make V = 0.</p></div>
+ <div class="card"><h2>2. Outputs</h2>
+  <div class="row"><span class="led" id="ledW"></span>Warning LED = stored alert <b>Q</b></div>
+  <div class="row"><span class="led" id="ledF"></span>Fault LED = <b>F = NOT V</b></div>
+  <div class="row">Flags (Module 1): <span id="flags"></span></div>
+  <div class="row">Warning A = V(H+O+T): <span id="A"></span></div>
+  <div class="row">Priority code O&gt;H&gt;T (Module 2): <span id="code"></span></div>
+  <div class="row">Alert memory Q (Module 3): <span id="Q"></span></div>
+  <div class="row">Episode counter C1C0 (Module 4): <span id="cnt"></span></div>
+  <div class="row">Status register S1S0 = V A: <span id="S"></span></div>
+  <p style="font-size:12px">Q holds a warning until ACK. The counter counts episodes (E = A&middot;Q'), not samples.</p></div>
+ <div class="card" style="flex-basis:100%"><h2>3. Clock-edge log</h2><div id="log"><table id="t"><thead><tr>
+  <th>#</th><th>Pulse</th><th>SpO2</th><th>Temp</th><th>Finger</th><th>ACK</th><th>V</th><th>H</th><th>O</th><th>T</th><th>A</th><th>F</th><th>Code</th><th>Q</th><th>Count</th><th>S1S0</th></tr></thead><tbody></tbody></table></div></div>
+</div>
+<script>
+const TH = {pulseHigh: 120, pulseLow: 50, spo2Low: 92, tempHigh: 38.0};
+function validity(p, s, t, f) { return +(!!f && p >= 30 && p <= 220 && s >= 70 && s <= 100 && t >= 30 && t <= 45); }
+function flags(p, s, t) { return {H: +(p > TH.pulseHigh || p < TH.pulseLow), O: +(s < TH.spo2Low), T: +(t > TH.tempHigh)}; }
+function priority(H, O, T) { return 2 * +(O || (T && !H)) + +(!O && (H || T)); }
+class Monitor {
+  constructor() { this.reset(); }
+  reset() { this.q = 0; this.count = 0; this.s1 = 0; this.s0 = 0; }
+  step(p, s, t, finger, ack, rst) {
+    const V = validity(p, s, t, finger), f = flags(p, s, t);
+    const A = +(V && (f.H || f.O || f.T)), F = +!V, code = priority(f.H, f.O, f.T);
+    const E = +(A && !this.q);
+    if (rst) this.reset();
+    else { this.q = +(A || (this.q && !ack)); this.count = (this.count + E) % 4; this.s1 = V; this.s0 = A; }
+    return {V, H: f.H, O: f.O, T: f.T, A, F, code, Q: this.q, count: this.count, S: "" + this.s1 + this.s0};
+  }
+}
+const m = new Monitor(); let n = 0, ackHeld = 0, timer = null;
+const $ = id => document.getElementById(id), NAMES = ["none","pulse","oxygen","temp"];
+const chip = (x, on) => `<span class="chip ${on ? 'one' : ''}">${x}</span>`;
+function inputs(){return [+$("pulse").value, +$("spo2").value, +$("temp").value, $("finger").checked ? 1 : 0];}
+function show(o, inp, ack){
+  $("ledW").className = "led" + (o.Q ? " on-red" : ""); $("ledF").className = "led" + (o.F ? " on-yel" : "");
+  $("flags").innerHTML = chip("V=" + o.V, o.V) + chip("H=" + o.H, o.H) + chip("O=" + o.O, o.O) + chip("T=" + o.T, o.T);
+  $("A").innerHTML = chip("A=" + o.A, o.A) + chip("F=" + o.F, o.F);
+  $("code").innerHTML = chip(o.code.toString(2).padStart(2, "0") + " (" + NAMES[o.code] + ")", o.code);
+  $("Q").innerHTML = chip("Q=" + o.Q, o.Q);
+  $("cnt").innerHTML = chip(o.count.toString(2).padStart(2, "0") + " = " + o.count, o.count);
+  $("S").innerHTML = chip(o.S, o.S != "00");
+  n++; const tr = document.createElement("tr"); tr.className = o.Q ? "warn" : (o.F ? "fault" : "");
+  tr.innerHTML = [n, ...inp.slice(0, 3), inp[3], ack, o.V, o.H, o.O, o.T, o.A, o.F, o.code.toString(2).padStart(2, "0"), o.Q, o.count.toString(2).padStart(2, "0"), o.S].map(x => `<td>${x}</td>`).join("");
+  const tb = document.querySelector("#t tbody"); tb.insertBefore(tr, tb.firstChild);
+}
+function tick(rst){ const inp = inputs(); show(m.step(...inp, ackHeld, rst ? 1 : 0), inp, ackHeld); }
+["pulse","spo2","temp"].forEach((id, i) => $(id).oninput = () => $(["pv","sv","tv"][i]).textContent = $(id).value);
+$("tick").onclick = () => tick(0); $("rst").onclick = () => tick(1);
+$("ack").onmousedown = $("ack").ontouchstart = () => { ackHeld = 1; $("ack").textContent = "ACK pressed"; };
+["onmouseup","onmouseleave","ontouchend"].forEach(e => $("ack")[e] = () => { ackHeld = 0; $("ack").textContent = "Hold ACK button"; });
+function setAuto(){ clearInterval(timer); if ($("auto").checked) timer = setInterval(() => tick(0), 500); }
+$("auto").onchange = setAuto; setAuto();
+const DEMO = [[78,98,36.8,1,0],[82,97,36.9,1,0],[135,97,36.9,1,0],[85,97,36.9,1,0],[85,97,36.9,1,1],[90,89,36.9,1,0],[90,96,38.6,1,0],[90,96,37.0,1,1],[0,0,36.8,0,0],[76,98,36.7,1,0],[140,88,38.5,1,0],[80,97,36.8,1,1]];
+$("demo").onclick = () => { clearInterval(timer); $("auto").checked = false; m.reset(); let i = 0;
+  const run = setInterval(() => { if (i >= DEMO.length) { clearInterval(run); return; }
+    const d = DEMO[i++]; $("pulse").value = d[0]; $("spo2").value = d[1]; $("temp").value = d[2]; $("finger").checked = !!d[3];
+    ["pulse","spo2","temp"].forEach((id, k) => $(["pv","sv","tv"][k]).textContent = $(id).value);
+    show(m.step(d[0], d[1], d[2], d[3], d[4], 0), d, d[4]); }, 1200); };
+tick(0);
+</script></body></html>
